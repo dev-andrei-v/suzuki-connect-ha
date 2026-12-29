@@ -211,10 +211,13 @@ class SuzukiConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             email = user_input[CONF_EMAIL].strip()
-            await self.async_set_unique_id(email.lower())
-            if email.lower() != entry.unique_id:
-                self._abort_if_unique_id_configured()
-            data = {**entry.data, CONF_EMAIL: email, CONF_PASSWORD: user_input[CONF_PASSWORD]}
+            same = email.lower() == (entry.unique_id or "").lower()
+            if not same and any(e.unique_id == email.lower() for e in self._async_current_entries(include_ignore=False)):
+                return self.async_abort(reason="already_configured")
+            # Suzuki ties a device id to the account that registered it and refuses it for
+            # another one ("Invalid Input Data - Override value"), so a new account gets a
+            # new id, as a fresh setup does. The same account keeps its id and device slot.
+            data = {**entry.data, CONF_EMAIL: email, CONF_PASSWORD: user_input[CONF_PASSWORD], **({} if same else {CONF_DEVICE_ID: str(uuid.uuid4())})}
             error, vehicles = await self._validate(data)
             if error is None:
                 seen = {v.contract_id for v in vehicles}
