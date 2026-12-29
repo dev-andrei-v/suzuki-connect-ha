@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -27,6 +27,7 @@ from . import SuzukiConfigEntry
 from .const import CONF_ENABLE_EXTENDED, CONF_ENABLE_HEALTH
 from .coordinator import ExtendedData
 from .entity import SuzukiConnectEntity
+from .fuel import is_ev, keep
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -179,6 +180,26 @@ SENSORS: tuple[SuzukiSensorDescription, ...] = (
         value_fn=lambda s, e: s.vehicle_speed,
     ),
 )
+
+
+# Fork: petrol and hybrid cars only (see fuel.py).
+FUEL_SENSORS: tuple[SuzukiSensorDescription, ...] = (
+    SuzukiSensorDescription(
+        key="fuel_level",
+        translation_key="fuel_level",
+        icon="mdi:gas-station",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=lambda s, e: s.fuel_level,
+    ),
+)
+
+
+def _for_car(coordinator, cid: int) -> list[SuzukiSensorDescription]:
+    if is_ev(coordinator, cid):
+        return list(SENSORS)
+    out = [replace(d, translation_key="fuel_range", icon="mdi:gas-station-outline") if d.key == "range" else d for d in SENSORS if keep(coordinator, cid, "sensor", d.key)]
+    return out + list(FUEL_SENSORS)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -354,13 +375,13 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     entities: list[SensorEntity] = []
     for cid in coordinator.vehicles:
-        entities.extend(SuzukiConnectSensor(coordinator, cid, d) for d in SENSORS)
+        entities.extend(SuzukiConnectSensor(coordinator, cid, d) for d in _for_car(coordinator, cid))
         entities.append(SuzukiLastPolledSensor(coordinator, cid))
         if entry.options.get(CONF_ENABLE_HEALTH):
             entities.append(SuzukiHealthSensor(coordinator, cid))
         if entry.options.get(CONF_ENABLE_EXTENDED):
             entities.extend(
-                SuzukiExtendedSensor(coordinator, cid, d) for d in EXTENDED_SENSORS
+                SuzukiExtendedSensor(coordinator, cid, d) for d in EXTENDED_SENSORS if keep(coordinator, cid, "sensor", d.key)
             )
     async_add_entities(entities)
 

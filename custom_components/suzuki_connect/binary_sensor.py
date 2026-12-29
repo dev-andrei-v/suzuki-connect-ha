@@ -18,6 +18,7 @@ from . import SuzukiConfigEntry
 from .const import CONF_ENABLE_EXTENDED
 from .coordinator import ExtendedData
 from .entity import SuzukiConnectEntity
+from .fuel import keep
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -214,12 +215,14 @@ async def async_setup_entry(
         SuzukiConnectBinarySensor(coordinator, cid, d)
         for cid in coordinator.vehicles
         for d in BINARY_SENSORS
+        if keep(coordinator, cid, "binary_sensor", d.key)
     ]
     if entry.options.get(CONF_ENABLE_EXTENDED):
         entities.extend(
             SuzukiScheduleBinarySensor(coordinator, cid, d)
             for cid in coordinator.vehicles
             for d in SCHEDULE_SENSORS
+            if keep(coordinator, cid, "binary_sensor", d.key)
         )
     async_add_entities(entities)
 

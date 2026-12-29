@@ -71,7 +71,12 @@
       "last_trip_end": { "name": "Trip last end" },
       "distance_this_month": { "name": "Trip distance this month" },
       "last_charge": { "name": "Charging last session" },
-      "subscription": { "name": "Subscription" }
+      "subscription": { "name": "Subscription" },
+      "fuel_level": { "name": "Fuel level" },
+      "fuel_range": { "name": "Fuel range" }
+    },
+    "image": {
+      "picture": { "name": "Picture" }
     },
     "binary_sensor": {
       "charging": { "name": "Charging" },

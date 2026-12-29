@@ -29,6 +29,26 @@ pull requests are welcome.
 
 ---
 
+## In this fork (dev-andrei-v)
+
+Changes on top of upstream v0.2.5, made for a petrol **Suzuki S-Cross**; electric cars behave as before.
+
+- **Petrol and hybrid cars** (any car whose `FUEL_TYPE` is not `EV`): adds **Fuel level** (%), names the range
+  **Fuel range**, and leaves out the battery, charging and charge-target entities, which only ever showed Suzuki's
+  `-999` ("no value") or a false "Charging: on". Entities an earlier version created are removed once. Handbrake,
+  headlights, hazard lights and average consumption are switched on, since a petrol car reports them.
+- **Picture** (`image.<car>_picture`): the car as the Suzuki app shows it, in its own colour. Suzuki's link expires
+  after 10 minutes, so the picture is downloaded when it changes and served by Home Assistant.
+- **Trips kept in Home Assistant.** Suzuki deletes old trips, so every month it returns is merged into
+  `.storage/suzuki_connect.trips.<entry>` and nothing is taken out of it. The first fetch reads every month Suzuki
+  still has, back to the account's first trip. After that the latest trips are fetched when a drive ends (a new
+  report with the engine off, asked again for a few polls until the trip is listed) and on the slow interval,
+  whether or not extended data is switched on. The trip calendar reads from the kept trips, and the WebSocket
+  command `suzuki_connect/trips` with `month: "YYYY-MM"` returns one month of them.
+- `-999` from Suzuki is read as "no value" everywhere.
+
+Install it from HACS as a custom repository: `https://github.com/dev-andrei-v/suzuki-connect-ha`.
+
 ## Contents
 
 - [Highlights](#highlights)
