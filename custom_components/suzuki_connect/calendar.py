@@ -16,7 +16,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import SuzukiConfigEntry
 from .const import CONF_ENABLE_EXTENDED
 from .entity import SuzukiConnectEntity
-from .fuel import keep
+from .fuel import keep, trip_consumption, trip_kind
 from .pysuzukiconnect.models import ChargeSession, Trip
 
 # Calendar events need an end after their start; trips and charging sessions
@@ -89,8 +89,8 @@ class SuzukiTripCalendar(_HistoryCalendar):
             part for part in (
                 f"{_number(trip.distance)} {trip.distance_unit or ''}".strip(),
                 _duration(trip.duration_minutes),
-                f"{_number(trip.average_consumption)} {trip.average_consumption_unit or ''}".strip()
-                if trip.average_consumption is not None else None,
+                f"{_number(trip_consumption(trip))} {trip.average_consumption_unit or ''}".strip()
+                if trip_consumption(trip) is not None else None,
             ) if part
         )
         details = []
@@ -103,7 +103,7 @@ class SuzukiTripCalendar(_HistoryCalendar):
         return CalendarEvent(
             start=start,
             end=end,
-            summary=f"Trip: {summary}",
+            summary=f"{trip_kind(trip)}: {summary}" if trip_kind(trip) else f"Trip: {summary}",
             description="\n".join(details) or None,
             uid=f"trip-{trip.trip_id}" if trip.trip_id else None,
         )

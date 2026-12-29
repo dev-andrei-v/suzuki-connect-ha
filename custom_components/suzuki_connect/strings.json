@@ -23,6 +23,11 @@
         "data": {
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Change Suzuki account",
+        "description": "Sign in with another Suzuki account (now {email}). The cars, their history and the trips kept in Home Assistant stay. The other account must see the same cars, for example as a secondary driver.",
+        "data": { "email": "Email", "password": "Password" }
       }
     },
     "error": {
@@ -32,11 +37,13 @@
       "cannot_connect": "Could not reach Suzuki Connect.",
       "no_vehicle": "No vehicle found on this account.",
       "no_vehicle_selected": "Select at least one vehicle.",
-      "unknown": "Unexpected error."
+      "unknown": "Unexpected error.",
+      "other_vehicles": "That account does not see the same cars. Invite it as a secondary driver from the Suzuki app first."
     },
     "abort": {
       "already_configured": "This account is already set up.",
-      "reauth_successful": "Re-authentication was successful."
+      "reauth_successful": "Re-authentication was successful.",
+      "reconfigure_successful": "Now using the new Suzuki account."
     }
   },
   "options": {

@@ -44,7 +44,19 @@ Changes on top of upstream v0.2.5, made for a petrol **Suzuki S-Cross**; electri
   still has, back to the account's first trip. After that the latest trips are fetched when a drive ends (a new
   report with the engine off, asked again for a few polls until the trip is listed) and on the slow interval,
   whether or not extended data is switched on. The trip calendar reads from the kept trips, and the WebSocket
-  command `suzuki_connect/trips` with `month: "YYYY-MM"` returns one month of them.
+  command `suzuki_connect/trips` with `month: "YYYY-MM"` returns one month of them, each with its start and end
+  position (`from`, `to` as `[lat, lon]`), times, distance, duration, consumption and odometer.
+- **No unrealistic consumption on short trips.** On a trip under 1 km the car divides the fuel used while idling by
+  almost no distance (333 L/100km for 0.1 km). Those trips have no consumption here and are called *Short trip*,
+  or *Did not move* under 50 m, in the trip calendar and in `suzuki_connect/trips`.
+- **Trip names, categories and places**, kept in Home Assistant only (Suzuki is not changed):
+  `suzuki_connect/trip_note` with `trip` (the trip id) and `name` and/or `category` (empty removes them), and
+  `suzuki_connect/places` with `places: [{name, lat, lon, radius, icon}]` for named spots a dashboard can title
+  trips by. Both come back with `suzuki_connect/trips`.
+- **Sync now:** the WebSocket command `suzuki_connect/sync` asks Suzuki at once for the car list, the status and
+  the latest trips. Suzuki has only what the car last sent; this does not wake the car.
+- **Change the Suzuki account without removing anything:** Settings → Devices & services → Suzuki Connect → ⋮ →
+  *Reconfigure*. The new account must see the same car; entities, history and kept trips stay.
 - `-999` from Suzuki is read as "no value" everywhere.
 
 Install it from HACS as a custom repository: `https://github.com/dev-andrei-v/suzuki-connect-ha`.

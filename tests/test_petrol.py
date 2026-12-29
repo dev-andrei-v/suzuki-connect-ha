@@ -22,3 +22,15 @@ def test_minus_999_is_no_value():
     assert s.state_of_charge is None
     assert s.is_charging is None and s.charger_connected is None
     assert s.remaining_charge_minutes is None
+
+
+def test_short_trips_have_no_consumption():
+    from custom_components.suzuki_connect.fuel import trip_consumption, trip_kind
+    from types import SimpleNamespace
+
+    def trip(km, l100):
+        return SimpleNamespace(distance=km, average_consumption=l100)
+
+    assert trip_consumption(trip(0.1, 333.3)) is None
+    assert trip_consumption(trip(18.4, 6.1)) == 6.1
+    assert (trip_kind(trip(0.01, None)), trip_kind(trip(0.4, None)), trip_kind(trip(18.4, 6.1))) == ("Did not move", "Short trip", None)

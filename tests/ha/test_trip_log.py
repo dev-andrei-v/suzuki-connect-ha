@@ -42,3 +42,18 @@ async def test_trips_survive_a_restart(hass):
     await log.async_flush()
     again = await TripLog(hass, "entry").async_load()
     assert sorted(t.trip_id for t in again["2026-12"].trips) == ["1", "3"]
+
+
+async def test_names_categories_and_places_survive_a_restart(hass):
+    log = TripLog(hass, "entry")
+    await log.async_load()
+    log.set_note("7", "Groceries", "Shopping")
+    log.set_note("8", "Gym", None)
+    log.set_note("8", "", "")
+    log.set_places([{"name": "Gym", "lat": 44.4, "lon": 26.1, "radius": 150, "icon": "mdi:dumbbell"}])
+    await log.async_flush()
+
+    again = TripLog(hass, "entry")
+    await again.async_load()
+    assert again.notes == {"7": {"name": "Groceries", "category": "Shopping"}}
+    assert [p["name"] for p in again.places] == ["Gym"]

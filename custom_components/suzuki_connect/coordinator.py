@@ -554,6 +554,12 @@ class SuzukiConnectCoordinator(DataUpdateCoordinator[SuzukiData]):
         if ok:
             self.trip_log.mark_backfilled()
 
+    def force_sync(self) -> None:
+        """Fork: the next refresh reads the car list and the latest trips too."""
+        self._vehicle_list_at = None
+        self._trips_at = None
+        self._extended_at = None
+
     def trip_month(self, month: str) -> DrivingHistory | None:
         """Fork: a month of trips as kept in Home Assistant."""
         return self._trip_months.get(month)

@@ -1,4 +1,4 @@
-"""Petrol and hybrid cars. Added in this fork (dev-andrei-v) for the S-Cross and other petrol cars.
+"""Petrol and hybrid cars. Not in upstream: added by the homeassistant-setup fork.
 
 Upstream is written for the electric e Vitara. On a petrol car (seen on an S-Cross)
 Suzuki sends -999 for every battery and charging field and reports the tank in
@@ -28,6 +28,23 @@ FUEL_ON: dict[str, frozenset[str]] = {
     "sensor": frozenset({"average_consumption"}),
     "binary_sensor": frozenset({"handbrake", "headlights", "hazard"}),
 }
+
+
+def trip_consumption(trip) -> float | None:
+    """A trip's consumption, or None when it means nothing: under 1 km the car's figure
+    is mostly idling (0.1 km in 8 min showed 333 L/100km), and over 30 L/100km is never real."""
+    c, d = trip.average_consumption, trip.distance
+    if c is None or d is None or d < 1 or not 0 < c <= 30:
+        return None
+    return c
+
+
+def trip_kind(trip) -> str | None:
+    """"Did not move" (under 50 m), "Short trip" (under 1 km), otherwise None."""
+    d = trip.distance
+    if d is None:
+        return None
+    return "Did not move" if d < 0.05 else "Short trip" if d < 1 else None
 
 
 def is_ev(coordinator, contract_id: int) -> bool:
