@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from typing import Any
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -29,6 +30,7 @@ from .pysuzukiconnect import (
     VehicleStatus,
 )
 from .pysuzukiconnect.models import ChargeSession, Trip, localize
+from .trip_log import TripLog, months_back
 
 from .const import (
     CONF_CONTRACT_IDS,
@@ -170,6 +172,12 @@ class SuzukiConnectCoordinator(DataUpdateCoordinator[SuzukiData]):
         self._trip_months: dict[str, DrivingHistory] = {}
         self._trip_months_lock = asyncio.Lock()
         self._first_trip_month: str | None = None
+        self.trip_log = TripLog(hass, entry.entry_id)  # fork: trips kept in Home Assistant
+        # Fork: trips are fetched whether or not the extended data is on: after every
+        # drive (a new report with the engine off), and on the slow interval.
+        self._trips_at: float | None = None
+        self._trip_marks: dict[int, Any] = {}
+        self._trip_tries: dict[int, int] = {}
         # Charging sessions seen so far, per car, keyed by start time. The
         # history endpoint returns only the latest few, so this builds up.
         self._charge_log: dict[int, dict[datetime, ChargeSession]] = {}
@@ -211,6 +219,9 @@ class SuzukiConnectCoordinator(DataUpdateCoordinator[SuzukiData]):
             stored.get("refresh_token"), stored.get("access_token")
         )
         self.client.auth.on_tokens_updated = self._schedule_token_save
+        # Fork: the trips kept so far, including ones Suzuki has deleted.
+        self._trip_months.update(await self.trip_log.async_load())
+        self._first_trip_month = min((h.first_month for h in self._trip_months.values() if h.first_month), default=None)
 
     def _schedule_token_save(self) -> None:
         self._store.async_delay_save(self._token_data, TOKEN_SAVE_DELAY)
@@ -265,6 +276,7 @@ class SuzukiConnectCoordinator(DataUpdateCoordinator[SuzukiData]):
             if failures and len(failures) == len(selected):
                 raise SuzukiApiError("; ".join(failures))
             await self._maybe_fetch_extended(list(result))
+            await self._keep_trips(result)  # fork
             await self._fetch_charging_now(list(result))
             for cid, vdata in result.items():
                 vdata.extended = self._extended.get(cid)
@@ -426,6 +438,8 @@ class SuzukiConnectCoordinator(DataUpdateCoordinator[SuzukiData]):
                 ("charge_schedules", "charge schedules", self.client.async_get_charge_schedules),
                 ("climate_schedules", "climate schedules", self.client.async_get_climate_schedules),
             ):
+                if attr != "climate_schedules" and vehicle is not None and not vehicle.is_ev:
+                    continue  # fork: a petrol car has no charging data
                 value = await fetch(label, call(cid))
                 if value is not None:
                     setattr(ext, attr, value)
@@ -468,11 +482,91 @@ class SuzukiConnectCoordinator(DataUpdateCoordinator[SuzukiData]):
         previous = await fetch("driving history", self.client.async_get_driving_history(last_month))
         for month, history in ((this_month, current), (last_month, previous)):
             if history is not None:
-                self._trip_months[month] = history
+                self._trip_months[month] = self.trip_log.keep(month, history)
                 self._first_trip_month = history.first_month or self._first_trip_month
+        current, previous = self._trip_months.get(this_month) if current else None, self._trip_months.get(last_month) if previous else None
+        await self._backfill_trips(fetch, {this_month, last_month})
         if current is None:
             return None
         return current.merged(previous) if previous is not None else current
+
+    async def _keep_trips(self, result: dict[int, VehicleData]) -> None:
+        """Fork: fetch the latest trips once a drive has ended, so they are kept
+        in Home Assistant before Suzuki deletes them.
+
+        A drive has ended when a car's last report changed and its engine is off.
+        Suzuki can list the trip a little after the car parks, so a report whose
+        trip is not listed yet is asked about again on the next polls (4 times).
+        """
+        if not result:
+            return
+        now = time.monotonic()
+        parked = {
+            cid: v.status.last_updated
+            for cid, v in result.items()
+            if v.status is not None and v.status.last_updated is not None and not v.status.ignition_on
+        }
+        new = {cid: m for cid, m in parked.items() if self._trip_marks.get(cid) != m and self._trip_tries.get(cid, 0) < 4}
+        if not new and self._trips_at is not None and now - self._trips_at < self._slow_interval.total_seconds():
+            return
+
+        async def fetch(label: str, call):
+            try:
+                return await call
+            except SuzukiConnectError as err:
+                _LOGGER.debug("Fetching %s failed: %s", label, err)
+                return None
+
+        history = await self._fetch_trips(fetch)
+        if history is None:
+            return
+        self._trips_at = now
+        only = len(self.vehicles) <= 1
+        for cid, mark in parked.items():
+            trips = history.for_contract(cid, only_vehicle=only)
+            newest = self.vehicle_time(trips[0].end or trips[0].start) if trips else None
+            seen = self.vehicle_time(mark)
+            if newest is not None and seen is not None and newest >= seen - timedelta(minutes=30):
+                self._trip_marks[cid], self._trip_tries[cid] = mark, 0
+            elif self._trip_marks.get(cid) != mark:
+                tries = self._trip_tries.get(cid, 0) + 1
+                self._trip_tries[cid] = tries
+                if tries >= 4 or cid not in self._trip_marks:
+                    self._trip_marks[cid], self._trip_tries[cid] = mark, 0
+        if self._enable_extended:
+            for cid in result:
+                ext = self._extended.setdefault(cid, ExtendedData())
+                ext.driving, ext.trips = history, history.for_contract(cid, only_vehicle=only)
+
+    async def _backfill_trips(self, fetch, done: set[str]) -> None:
+        """Fork: once, read every month Suzuki still has, so its trips are kept before Suzuki deletes them."""
+        if self.trip_log.backfilled or not self._first_trip_month:
+            return
+        ok = True
+        for month in months_back(self._first_trip_month, dt_util.now().date()):
+            if month in done:
+                continue
+            history = await fetch("driving history", self.client.async_get_driving_history(month))
+            if history is None:
+                ok = False
+                continue
+            self._trip_months[month] = self.trip_log.keep(month, history)
+        if ok:
+            self.trip_log.mark_backfilled()
+
+    def force_sync(self) -> None:
+        """Fork: the next refresh reads the car list and the latest trips too."""
+        self._vehicle_list_at = None
+        self._trips_at = None
+        self._extended_at = None
+
+    def trip_month(self, month: str) -> DrivingHistory | None:
+        """Fork: a month of trips as kept in Home Assistant."""
+        return self._trip_months.get(month)
+
+    @property
+    def first_trip_month(self) -> str | None:
+        return self._first_trip_month
 
     async def async_trips_between(
         self, contract_id: int, start: datetime, end: datetime
@@ -493,7 +587,7 @@ class SuzukiConnectCoordinator(DataUpdateCoordinator[SuzukiData]):
             missing = [m for m in wanted if m not in self._trip_months]
             for month in missing[:MAX_TRIP_MONTHS_PER_REQUEST]:
                 try:
-                    self._trip_months[month] = await self.client.async_get_driving_history(month)
+                    self._trip_months[month] = self.trip_log.keep(month, await self.client.async_get_driving_history(month))
                 except SuzukiConnectError as err:
                     _LOGGER.debug("Fetching trips for %s failed: %s", month, err)
         only_vehicle = len(self.vehicles) <= 1

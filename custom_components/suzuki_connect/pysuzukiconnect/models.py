@@ -22,9 +22,12 @@ def _num(value: Any) -> Optional[float]:
     if value is None or value == "" or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
-    match = _LEADING_NUMBER.match(str(value).replace(",", "").strip())
-    return float(match.group()) if match else None
+        n = float(value)
+    else:
+        match = _LEADING_NUMBER.match(str(value).replace(",", "").strip())
+        n = float(match.group()) if match else None
+    # Fork: -999 is Suzuki's "no value" (every battery field on a petrol S-Cross).
+    return None if n == -999 else n
 
 
 def _int(value: Any) -> Optional[int]:
@@ -173,6 +176,7 @@ class VehicleStatus:
     vehicle_speed: Optional[float] = None
     average_consumption: Optional[float] = None
     average_consumption_unit: Optional[str] = None
+    fuel_level: Optional[float] = None   # fork: tank, % (petrol cars; mirrors SoC on an EV)
     last_updated: Optional[datetime] = None
     raw: dict = field(default_factory=dict, repr=False)
     # DASHBOARD_DATA minus user_data: lut, timezone fields etc. (diagnostics).
@@ -242,6 +246,7 @@ class VehicleStatus:
             vehicle_speed=_num(ud.get("vehicleSpeed")),
             average_consumption=_num(ud.get("averageConsumption")),
             average_consumption_unit=ud.get("averageConsumptionUnit"),
+            fuel_level=_num(ud.get("fuel")),
             last_updated=last_updated,
             raw=ud,
             raw_meta={k: v for k, v in dashboard_data.items() if k != "user_data"},

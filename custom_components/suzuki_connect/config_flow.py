@@ -22,6 +22,7 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 
 from .pysuzukiconnect import (
     SuzukiConnectClient,
@@ -49,7 +50,9 @@ from .const import (
     MAX_SCAN_INTERVAL_MINUTES,
     MIN_SLOW_INTERVAL_MINUTES,
     MIN_SCAN_INTERVAL_MINUTES,
+    STORAGE_VERSION,
 )
+from .coordinator import storage_key
 
 
 def _vehicle_label(vehicle: Vehicle) -> str:
@@ -191,6 +194,42 @@ class SuzukiConnectConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            description_placeholders={"email": entry.data[CONF_EMAIL]},
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Fork: sign in with another Suzuki account, keeping this entry.
+
+        The cars, their entities and history, and the trips kept in Home
+        Assistant stay as they are, so the new account must see the same cars.
+        The old account's saved session is dropped so the new one is used.
+        """
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            email = user_input[CONF_EMAIL].strip()
+            same = email.lower() == (entry.unique_id or "").lower()
+            if not same and any(e.unique_id == email.lower() for e in self._async_current_entries(include_ignore=False)):
+                return self.async_abort(reason="already_configured")
+            # Suzuki ties a device id to the account that registered it and refuses it for
+            # another one ("Invalid Input Data - Override value"), so a new account gets a
+            # new id, as a fresh setup does. The same account keeps its id and device slot.
+            data = {**entry.data, CONF_EMAIL: email, CONF_PASSWORD: user_input[CONF_PASSWORD], **({} if same else {CONF_DEVICE_ID: str(uuid.uuid4())})}
+            error, vehicles = await self._validate(data)
+            if error is None:
+                seen = {v.contract_id for v in vehicles}
+                if not set(entry.data.get(CONF_CONTRACT_IDS) or []) <= seen:
+                    error = "other_vehicles"
+            if error is None:
+                await Store(self.hass, STORAGE_VERSION, storage_key(entry.entry_id)).async_remove()
+                return self.async_update_reload_and_abort(entry, unique_id=email.lower(), data=data)
+            errors["base"] = error
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema({vol.Required(CONF_EMAIL, default=entry.data[CONF_EMAIL]): str, vol.Required(CONF_PASSWORD): str}),
             description_placeholders={"email": entry.data[CONF_EMAIL]},
             errors=errors,
         )

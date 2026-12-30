@@ -13,6 +13,8 @@ from homeassistant.helpers.typing import ConfigType
 from .cards import async_register_cards
 from .const import CONF_CONTRACT_ID, CONF_CONTRACT_IDS, DOMAIN, STORAGE_VERSION
 from .coordinator import SuzukiConnectCoordinator, storage_key
+from .fuel import tidy_registry
+from .trip_log import async_register as async_register_trips
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,6 +24,7 @@ PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.DEVICE_TRACKER,
     Platform.NUMBER,
+    Platform.IMAGE,  # fork: the car's picture
 ]
 
 type SuzukiConfigEntry = ConfigEntry[SuzukiConnectCoordinator]
@@ -32,6 +35,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the bundled dashboard cards (once, not per account)."""
     await async_register_cards(hass)
+    async_register_trips(hass)  # fork: trips kept in Home Assistant
     return True
 
 
@@ -40,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SuzukiConfigEntry) -> bo
     coordinator = SuzukiConnectCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    tidy_registry(hass, coordinator)  # fork: petrol cars, see fuel.py
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
@@ -50,6 +55,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: SuzukiConfigEntry) -> b
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_flush_token()
+        await entry.runtime_data.trip_log.async_flush()  # fork
     return unloaded
 
 
